@@ -361,6 +361,7 @@ Improved the `🖼️ Image and Mask Preview` node and its description.
 13. The "Prompt Preset" and "Agent Dialog Preset" nodes now pick up changes to preset files automatically, without restarting or reselecting. Removed old code that is no longer used.
 14. Reorganized the node categories: added two new groups, `📕提示词公式/预设` and `📕提示词公式/图像处理`. "Prompt Preset" and "Agent Dialog Preset" are now under "预设"; "Image Crop", "Resize Image or Mask", "Preview Image or Mask", "Image and Mask Preview" and "Save Image (Layers)" are now under "图像处理"; "Video Prompt Formula", "Image Prompt Formula" and "Random Portrait Prompt" are now under "通用".
 15. The "Current Line Number" and "Total Lines" outputs of the "Multi-line Text Output" node are now text, so they can connect directly to anything that needs text. With no content they output 0.
+16. Fixed the "Prompt Preset", "Agent Dialog Preset" and "Video Transition" series nodes, which could fail to load or throw errors on the new ComfyUI interface.
 
 ---
 
