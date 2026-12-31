@@ -173,6 +173,15 @@ function injectStyles() {
 .pf-ls-combo-arrow:disabled{opacity:.35;cursor:default}
 .pf-ls-combo-label{flex:0 0 auto;color:var(--input-text,#ddd);font-size:11px;white-space:nowrap}
 .pf-ls-combo-value{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right;color:var(--input-text,#ddd);font-size:11px}
+.pf-ls-combo-toggle{display:flex;flex:1;align-items:center;justify-content:flex-end;gap:4px;min-width:0;height:21px;padding:0 2px 0 4px;border:0;border-radius:999px;background:transparent}
+.pf-ls-combo-toggle:hover{background:var(--content-bg,#4e4e4e)}
+.pf-ls-combo-caret{flex:0 0 auto;color:var(--descrip-text,#999);font-size:9px;line-height:1;transition:transform .12s}
+.pf-ls-combo-toggle.open .pf-ls-combo-caret{transform:rotate(180deg)}
+.pf-ls-font-list{position:relative;display:flex;flex-direction:column;gap:2px;max-height:168px;margin-top:4px;padding:3px;overflow-y:auto;border:1px solid var(--border-color,#4e4e4e);border-radius:5px;background:var(--comfy-input-bg,#222)}
+.pf-ls-font-list[hidden]{display:none}
+.pf-layer-save .pf-ls-font-option{flex:0 0 auto;min-height:24px;padding:2px 8px;overflow:hidden;border:0;border-radius:4px;background:transparent;font-size:11px;line-height:20px;text-align:left;white-space:nowrap;text-overflow:ellipsis}
+.pf-layer-save .pf-ls-font-option:hover{background:var(--content-bg,#4e4e4e)}
+.pf-layer-save .pf-ls-font-option.selected{background:var(--primary-bg,#236692);color:var(--primary-fg,#fff)}
 .pf-ls-actions{display:flex;gap:6px;margin-top:1px}
 .pf-ls-actions .pf-ls-btn{flex:1;min-height:26px;padding:3px 6px}
 .pf-ls-hidden-input{display:none}
@@ -521,11 +530,20 @@ function createEditor(node) {
     fontPrev.type = "button";
     fontPrev.title = "上一个字体";
     const fontValue = el("span", "pf-ls-combo-value", "Microsoft YaHei");
+    const fontToggle = el("button", "pf-ls-combo-toggle");
+    fontToggle.type = "button";
+    fontToggle.title = "展开/收起字体列表";
+    fontToggle.setAttribute("aria-expanded", "false");
+    const fontCaret = el("span", "pf-ls-combo-caret", "▾");
+    fontToggle.append(fontValue, fontCaret);
     const fontNext = el("button", "pf-ls-combo-arrow", "▶");
     fontNext.type = "button";
     fontNext.title = "下一个字体";
-    fontCombo.append(fontPrev, el("span", "pf-ls-combo-label", "字体"), fontValue, fontNext);
-    fontFamilyRow.appendChild(fontCombo);
+    fontCombo.append(fontPrev, el("span", "pf-ls-combo-label", "字体"), fontToggle, fontNext);
+    const fontList = el("div", "pf-ls-font-list");
+    fontList.hidden = true;
+    fontList.setAttribute("role", "listbox");
+    fontFamilyRow.append(fontCombo, fontList);
     textControls.append(textArea, fontFamilyRow);
 
     const actions = el("div", "pf-ls-actions");
@@ -573,6 +591,11 @@ function createEditor(node) {
         fontPrev,
         fontNext,
         fontValue,
+        fontToggle,
+        fontList,
+        fontListOpen: false,
+        fontListLayerId: null,
+        fontListSelected: null,
         fontSizeInput,
         colorInput,
         upButton,
@@ -750,8 +773,11 @@ function createEditor(node) {
         state.textControls.style.display = layer.type === "text" ? "flex" : "none";
         state.fontSizeCell.style.display = layer.type === "text" ? "flex" : "none";
         state.textArea.value = layer.text;
-        state.fontValue.textContent = layer.font_family;
-        state.fontValue.title = layer.font_family;
+        if (state.fontListLayerId !== layer.id) {
+            state.fontListLayerId = layer.id;
+            if (state.fontListOpen) setFontListOpen(state, false);
+        }
+        if (state.fontListSelected !== layer.font_family) setFontSelection(state, layer.font_family);
         state.fontSizeInput.value = String(Math.round(layer.font_size));
         state.colorInput.value = layer.color;
         const index = state.layers.indexOf(layer);
@@ -763,10 +789,55 @@ function createEditor(node) {
         const selected = selectedLayer()?.font_family || state.fontValue.textContent || "Microsoft YaHei";
         const names = [...new Set([...state.fonts, selected])].sort((a, b) => a.localeCompare(b, "zh-CN"));
         state.fontNames = names;
-        state.fontValue.textContent = selected;
-        state.fontValue.title = selected;
         state.fontPrev.disabled = names.length < 2;
         state.fontNext.disabled = names.length < 2;
+        buildFontList(state);
+    }
+
+    function setFontSelection(state, name) {
+        state.fontListSelected = name;
+        state.fontValue.textContent = name;
+        state.fontValue.title = name;
+        for (const option of state.fontList.children) {
+            option.classList.toggle("selected", option.dataset.font === name);
+        }
+    }
+
+    function buildFontList(state) {
+        const fragment = document.createDocumentFragment();
+        for (const name of state.fontNames) {
+            const option = el("button", "pf-ls-font-option", name);
+            option.type = "button";
+            option.dataset.font = name;
+            option.title = name;
+            fragment.appendChild(option);
+        }
+        state.fontList.replaceChildren(fragment);
+        state.fontListSelected = null;
+        setFontSelection(state, selectedLayer()?.font_family || state.fontValue.textContent || "Microsoft YaHei");
+    }
+
+    function setFontListOpen(state, open) {
+        state.fontListOpen = open;
+        state.fontList.hidden = !open;
+        state.fontToggle.classList.toggle("open", open);
+        state.fontToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) {
+            const selected = [...state.fontList.children].find((option) => option.classList.contains("selected"));
+            if (selected) state.fontList.scrollTop = Math.max(0, selected.offsetTop - state.fontList.clientHeight / 2 + selected.offsetHeight / 2);
+        }
+        resizeNodeToContent();
+    }
+
+    function applyFont(state, name) {
+        const layer = selectedLayer();
+        if (!layer || layer.type !== "text" || !name) return;
+        if (layer.font_family !== name) {
+            layer.font_family = name;
+            syncWidget();
+            renderCanvas(state);
+        }
+        setFontSelection(state, name);
     }
 
     async function loadFonts(state) {
@@ -1048,15 +1119,21 @@ function createEditor(node) {
             ? (step > 0 ? 0 : state.fontNames.length - 1)
             : (current + step + state.fontNames.length) % state.fontNames.length;
         const next = state.fontNames[nextIndex];
-        if (!next || next === layer.font_family) return;
-        layer.font_family = next;
-        state.fontValue.textContent = next;
-        state.fontValue.title = next;
-        syncWidget();
-        renderCanvas(state);
+        if (!next) return;
+        applyFont(state, next);
     };
     state.fontPrev.addEventListener("click", () => cycleFont(-1));
     state.fontNext.addEventListener("click", () => cycleFont(1));
+    state.fontToggle.addEventListener("click", () => setFontListOpen(state, !state.fontListOpen));
+    state.fontList.addEventListener("click", (event) => {
+        const option = event.target.closest?.(".pf-ls-font-option");
+        if (!option) return;
+        applyFont(state, option.dataset.font);
+        setFontListOpen(state, false);
+    });
+    root.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && state.fontListOpen) setFontListOpen(state, false);
+    });
     state.colorInput.addEventListener("input", () => {
         const layer = selectedLayer();
         if (!layer || layer.type !== "text") return;
