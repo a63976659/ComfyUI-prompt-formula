@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import torch
 import comfy.utils
 import math
 
@@ -8,11 +7,12 @@ MAX_RESOLUTION = 16384
 # ================= 核心算法函数 =================
 def get_size(target):
     if target is None: return 0, 0
-    if len(target.shape) == 4: return target.shape[2], target.shape[1]
     return target.shape[2], target.shape[1]
 
 def common_upscale(samples, width, height, method, crop):
     if width == 0 and height == 0: return samples
+    w, h = get_size(samples)
+    if width == w and height == h: return samples
     is_image = len(samples.shape) == 4
     if is_image: samples = samples.movedim(-1, 1)
     else: samples = samples.unsqueeze(1)
@@ -56,6 +56,7 @@ def scale_match(samples, match, method, crop):
 def scale_to_multiple(samples, multiple, method):
     if multiple <= 1: return samples
     w, h = get_size(samples)
+    if w % multiple == 0 and h % multiple == 0: return samples
     t_w = (w // multiple) * multiple
     t_h = (h // multiple) * multiple
     if t_w == 0 or t_h == 0: return samples
@@ -115,7 +116,7 @@ class 智能缩放图像及遮罩:
     # 【修改】输出名称合并
     RETURN_NAMES = ("图像/遮罩",)
     FUNCTION = "execute"
-    CATEGORY = "📕提示词公式/工具节点"
+    CATEGORY = "📕提示词公式/图像处理"
     
     DESCRIPTION = """
     调整类型功能说明：

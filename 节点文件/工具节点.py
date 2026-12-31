@@ -3,7 +3,6 @@ import os
 import random
 import folder_paths
 import numpy as np
-import hashlib
 import torch
 import torch.nn.functional as F
 import re
@@ -39,12 +38,12 @@ class 基础预览类:
                     for i in range(图像.shape[0]):
                         完整输出路径, 文件 = self.获取唯一文件名(文件名前缀)
                         img = Image.fromarray(np.clip(图像[i].cpu().numpy() * 255, 0, 255).astype(np.uint8))
-                        img.save(完整输出路径)        
+                        img.save(完整输出路径, compress_level=1)
                         结果列表.append({"filename": 文件, "subfolder": "", "type": self.type})
                 else:
                     完整输出路径, 文件 = self.获取唯一文件名(文件名前缀)
                     img = Image.fromarray(np.clip(图像.cpu().numpy() * 255, 0, 255).astype(np.uint8))
-                    img.save(完整输出路径)
+                    img.save(完整输出路径, compress_level=1)
                     结果列表.append({"filename": 文件, "subfolder": "", "type": self.type})
             else:
                 完整输出路径, 文件 = self.获取唯一文件名(文件名前缀)
@@ -73,31 +72,33 @@ class 基础图像加载器:
         输入目录 = folder_paths.get_input_directory()
         完整路径 = os.path.join(输入目录, 图像文件)
         if os.path.isfile(完整路径):
-            return Image.open(完整路径)
+            with Image.open(完整路径) as 图像:
+                return 图像.copy()
         return None
 
     def 图像转张量(self, 图像):
         if 图像 is None: return None
-        图像RGB = 图像.convert('RGB')
+        图像RGB = 图像 if 图像.mode == 'RGB' else 图像.convert('RGB')
         输出图像列表 = []
         for 帧 in ImageSequence.Iterator(图像RGB):
-            帧 = ImageOps.exif_transpose(帧)
+            ImageOps.exif_transpose(帧, in_place=True)
             if 帧.mode == 'I': 帧 = 帧.point(lambda i: i * (1 / 255))
             if 帧.mode != 'RGB': 帧 = 帧.convert('RGB')
-            图像数组 = np.array(帧).astype(np.float32) / 255.0
-            if len(图像数组.shape) == 3: 图像张量 = torch.from_numpy(图像数组)[None,]
-            else: 图像张量 = torch.from_numpy(图像数组).unsqueeze(0)
+            图像数组 = np.asarray(帧, dtype=np.float32)
+            图像数组 /= 255.0
+            图像张量 = torch.from_numpy(图像数组)[None,]
             输出图像列表.append(图像张量)
         return torch.cat(输出图像列表, dim=0) if len(输出图像列表) > 1 else 输出图像列表[0]
 
     def 处理图像和遮罩(self, 图像):
         if 图像 is None: return None, None, 64, 64
+        ImageOps.exif_transpose(图像, in_place=True)
         宽度, 高度 = 图像.size
-        图像RGB = 图像.convert('RGB')
-        图像张量 = self.图像转张量(图像RGB)
+        图像张量 = self.图像转张量(图像)
         遮罩 = None
         if 'A' in 图像.getbands():
-            遮罩数组 = np.array(图像.getchannel('A')).astype(np.float32) / 255.0
+            遮罩数组 = np.asarray(图像.getchannel('A'), dtype=np.float32)
+            遮罩数组 /= 255.0
             遮罩 = torch.from_numpy(遮罩数组).unsqueeze(0)
         else:
             遮罩 = torch.ones((1, 高度, 宽度), dtype=torch.float32)
@@ -199,8 +200,8 @@ class 批量输出同名图像(基础图像加载器):
                 if match_name and match_name in 文本内容: 
                     try:
                         图像路径 = os.path.join(图像目录, 文件名)
-                        图像 = Image.open(图像路径)
-                        张量, _, _, _ = self.处理图像和遮罩(图像)
+                        with Image.open(图像路径) as 图像:
+                            张量, _, _, _ = self.处理图像和遮罩(图像)
                         找到的张量.append(张量)
                         
                         # 构建状态：图像n是文件名(无后缀)
@@ -339,3 +340,86 @@ class 合并多组提示词:
             "长破折号": "—"
         }
         return (分隔符映射.get(分隔符, ", ").join(提示词列表),)
+
+# 顺序输出进度：unique_id -> {"循环起始": int, "下一行": int, "上次输入": int}
+_逐行输出进度 = {}
+
+class 多行文本逐行输出:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "多行文本": ("STRING", {
+                    "multiline": True,
+                    "default": "",
+                    "placeholder": "每行输入一条内容，空行自动忽略",
+                    "display_name": "多行文本"
+                }),
+                "输出模式": (["顺序输出", "随机输出"], {"default": "顺序输出", "display_name": "输出模式"}),
+                "起始行": ("INT", {"default": 1, "min": 1, "max": 99999, "step": 1, "display_name": "起始行"}),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID"},
+        }
+    RETURN_TYPES = ("STRING", "STRING", "STRING")
+    RETURN_NAMES = ("当前行文本", "当前行号", "总行数")
+    FUNCTION = "输出一行"
+    CATEGORY = "📕提示词公式/工具节点"
+    DESCRIPTION = """📝 多行文本逐行输出
+
+【功能】
+输入多行文本（每行一条），每次运行输出其中一行。
+- 顺序输出：从“起始行”开始逐行输出，到最后一行后回到起始行循环；运行后节点上的“起始行”会自动更新为下一行。
+- 随机输出：在“起始行”到最后一行之间随机抽取一行。
+- 空行自动忽略，每行首尾空白自动去除。
+- 节点输入框左侧显示不可编辑的行号，下方显示总行数。"""
+
+    def 输出一行(self, 多行文本, 输出模式, 起始行, unique_id=None):
+        行列表 = [行.strip() for 行 in 多行文本.splitlines() if 行.strip()]
+        总行数 = len(行列表)
+        if 总行数 == 0:
+            return {"ui": {"当前行号": [0], "总行数": [0], "下一行": [0]}, "result": ("", "0", "0")}
+
+        输入起始 = max(1, min(int(起始行), 总行数))
+
+        if 输出模式 == "随机输出":
+            行号 = random.randint(输入起始, 总行数)
+            return {
+                "ui": {"当前行号": [行号], "总行数": [总行数], "下一行": [行号]},
+                "result": (行列表[行号 - 1], str(行号), str(总行数)),
+            }
+
+        键 = str(unique_id) if unique_id is not None else "default"
+        进度 = _逐行输出进度.get(键)
+        if 进度 is None:
+            循环起始 = 输入起始
+            行号 = 输入起始
+        else:
+            循环起始 = max(1, min(进度["循环起始"], 总行数))
+            下一行 = 进度["下一行"]
+            if 输入起始 == 进度["上次输入"]:
+                # 输入未变化（API / 前端未自动更新）：按后端进度继续
+                行号 = 下一行
+                if 行号 < 循环起始 or 行号 > 总行数:
+                    行号 = 循环起始
+            elif 输入起始 == 下一行:
+                # 前端已把“起始行”自动更新为下一行，保持原循环起点
+                行号 = 输入起始
+            else:
+                # 用户手动修改起始行：从新行开始并重置循环起点
+                循环起始 = 输入起始
+                行号 = 输入起始
+
+        下一行 = 循环起始 if 行号 >= 总行数 else 行号 + 1
+        _逐行输出进度[键] = {
+            "循环起始": 循环起始,
+            "下一行": 下一行,
+            "上次输入": 输入起始,
+        }
+        return {
+            "ui": {"当前行号": [行号], "总行数": [总行数], "下一行": [下一行]},
+            "result": (行列表[行号 - 1], str(行号), str(总行数)),
+        }
+
+    @classmethod
+    def IS_CHANGED(cls, **kwargs):
+        return float("NaN")

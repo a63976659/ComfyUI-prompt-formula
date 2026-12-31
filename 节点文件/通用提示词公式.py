@@ -1,84 +1,13 @@
 # 通用提示词公式.py
+import logging
 import random
 import re
-import json
-import os
-from datetime import datetime
 
-import folder_paths
 from 常量配置 import *
-from 工具函数 import *
+from 工具函数 import clean_text
 
-# 提示词预设节点 - 修复读取和排序问题
-class 提示词预设:
-    tooltip = "预设文件储存在此插件提示词预设文件夹，支持TXT和JSON格式。文件按名称排序，请手动展开选择。"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        try:
-            # 强制刷新缓存，确保获取最新文件
-            global _preset_cache, _last_refresh_time
-            _preset_cache = {}
-            _last_refresh_time = 0
-            
-            presets = load_presets()
-            preset_names = list(presets.keys())
-            
-            # 按名称排序
-            preset_names.sort()
-            
-            if not preset_names:
-                preset_names = ["请先创建预设"]
-                presets = {"请先创建预设": {"content": "", "preview_path": None, "preview_type": None, "file_type": "unknown"}}
-            
-            preview_metadata = {}
-            for name in preset_names:
-                if name in presets:
-                    preview_metadata[name] = {
-                        "type": presets[name]["preview_type"] or "none",
-                        "path": presets[name]["preview_path"] or "",
-                        "file_type": presets[name]["file_type"] or "unknown"
-                    }
-                else:
-                    preview_metadata[name] = {
-                        "type": "none",
-                        "path": "",
-                        "file_type": "unknown"
-                    }
-            
-            return {
-                "required": {
-                    "预设名称": (preset_names, {
-                        "default": preset_names[0] if preset_names else "请先创建预设",
-                        "tooltip": cls.tooltip,
-                        "preview_metadata": json.dumps(preview_metadata)
-                    }),
-                }
-            }
-        except Exception as e:
-            logging.error(f"提示词预设节点初始化错误: {str(e)}")
-            return {
-                "required": {
-                    "预设名称": (["请先创建预设"], {"default": "请先创建预设"}),
-                }
-            }
-    
-    RETURN_TYPES = ("STRING", "STRING", "STRING")
-    RETURN_NAMES = ("预设名称", "预设内容", "文件类型")
-    FUNCTION = "选择预设"
-    CATEGORY = "📕提示词公式"
-
-    def 选择预设(self, 预设名称):
-        try:
-            presets = load_presets()
-            if 预设名称 in presets:
-                preset_info = presets[预设名称]
-                return (预设名称, preset_info["content"], preset_info["file_type"])
-            else:
-                return (预设名称, "", "unknown")
-        except Exception as e:
-            logging.error(f"选择预设时出错: {str(e)}")
-            return (预设名称, "", "error")
+# 眼型选项（随机人像排除“无”）
+_有效眼型 = [eye for eye in EYE_SHAPES if eye != "无"]
 
 # 视频提示词公式节点 - 完全删除历史记录相关代码
 class 视频提示词公式:
@@ -113,7 +42,7 @@ class 视频提示词公式:
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("提示词",)
     FUNCTION = "生成提示词"
-    CATEGORY = "📕提示词公式"
+    CATEGORY = "📕提示词公式/通用"
 
     def 生成提示词(self, 主体描述, 人物情绪, 主体运动, 眼型描述, 场景描述, 天气, 光源类型,
                       光线类型, 时间段, 景别描述, 构图描述, 镜头焦段, 机位角度, 镜头类型, 
@@ -240,15 +169,14 @@ class 随机提示词人像:
     RETURN_TYPES = ("STRING", "STRING")
     RETURN_NAMES = ("正面提示词", "负面提示词")
     FUNCTION = "generate_prompt"
-    CATEGORY = "📕提示词公式"
+    CATEGORY = "📕提示词公式/通用"
 
     def generate_prompt(self, 语言, 人物, 国籍, 随机脸型, 随机发型, 随机饰品, 随机服装, 随机眼型,
                    表情="随机", 身材="随机", 动作="随机", 景别="随机", 合照类型="单人照", 
                    艺术风格="随机", 附加提示词="", 随机种子=0, 背景类型="随机"):
         try:
-            # 设置随机种子
-            if 随机种子 != 0:
-                random.seed(随机种子)
+            # 使用局部随机源，避免污染全局随机状态
+            随机源 = random.Random(随机种子) if 随机种子 != 0 else random
             
             # 初始化提示词组件列表
             组件列表 = []
@@ -263,23 +191,23 @@ class 随机提示词人像:
             
             # 处理随机特征
             if 随机脸型:
-                脸型 = random.choice([shape for shape in FACE_SHAPES])
+                脸型 = 随机源.choice(FACE_SHAPES)
                 组件列表.append(脸型)
             
             if 随机发型:
-                发型 = random.choice([style for style in HAIRSTYLES])
+                发型 = 随机源.choice(HAIRSTYLES)
                 组件列表.append(发型)
             
-            if 随机饰品 and random.random() > 0.3:  # 70%概率添加饰品
-                饰品 = random.choice([acc for acc in ACCESSORIES])
+            if 随机饰品 and 随机源.random() > 0.3:  # 70%概率添加饰品
+                饰品 = 随机源.choice(ACCESSORIES)
                 组件列表.append(饰品)
             
             if 随机服装:
-                服装 = random.choice([cloth for cloth in CLOTHING_TYPES])
+                服装 = 随机源.choice(CLOTHING_TYPES)
                 组件列表.append(服装)
             
             if 随机眼型:
-                眼型 = random.choice([eye for eye in EYE_SHAPES if eye != "无"])
+                眼型 = 随机源.choice(_有效眼型)
                 组件列表.append(眼型)
             
             # 处理非随机选项
@@ -452,7 +380,7 @@ class 图像提示词公式:
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("提示词",)
     FUNCTION = "生成提示词"
-    CATEGORY = "📕提示词公式"
+    CATEGORY = "📕提示词公式/通用"
 
     def 生成提示词(self, 主体描述, 主体权重, 表情动作描述, 表情动作权重, 
                       场景描述, 场景权重, 光影描述, 光影权重,

@@ -16,16 +16,19 @@ def sanitize_filename(name):
     """清理文件名中的非法字符"""
     return re.sub(r'[\\/*?:"<>|\n\r]', "", name).strip()
 
+
+def _预设子目录(名称):
+    preset_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "提示词预设")
+    return os.path.join(preset_dir, 名称)
+
+
 class 智能体对话预设:
     """智能体对话预设 - 支持读取和保存特定主体的对话指令"""
     
     @classmethod
     def INPUT_TYPES(cls):
-        current_dir = os.path.dirname(__file__)
-        plugin_root = os.path.dirname(current_dir)
-        preset_dir = os.path.join(plugin_root, "提示词预设")
-        subject_dir = os.path.join(preset_dir, "主体描述")
-        system_dir = os.path.join(preset_dir, "系统指令")
+        subject_dir = _预设子目录("主体描述")
+        system_dir = _预设子目录("系统指令")
 
         os.makedirs(subject_dir, exist_ok=True)
         os.makedirs(system_dir, exist_ok=True)
@@ -51,14 +54,11 @@ class 智能体对话预设:
     RETURN_TYPES = ("STRING", "STRING")
     RETURN_NAMES = ("主体描述", "系统指令")
     FUNCTION = "处理预设"
-    CATEGORY = "📕提示词公式"
+    CATEGORY = "📕提示词公式/预设"
 
     def 处理预设(self, 模式, 预设_主体描述, 预设_系统指令, 手动_主体描述, 手动_系统指令, 保存为预设):
-        current_dir = os.path.dirname(__file__)
-        plugin_root = os.path.dirname(current_dir)
-        preset_dir = os.path.join(plugin_root, "提示词预设")
-        subject_dir = os.path.join(preset_dir, "主体描述")
-        system_dir = os.path.join(preset_dir, "系统指令")
+        subject_dir = _预设子目录("主体描述")
+        system_dir = _预设子目录("系统指令")
         
         subject_out = ""
         system_out = ""
@@ -127,3 +127,17 @@ class 智能体对话预设:
                     print(f"✅ [智能体对话预设] 系统指令已保存为: {filename_sys}")
                 
         return (subject_out, system_out)
+
+    @classmethod
+    def IS_CHANGED(cls, 模式, 预设_主体描述="无", 预设_系统指令="无", **kwargs):
+        if 模式 != "使用预设":
+            return ""
+        parts = []
+        for 目录, 文件名 in ((_预设子目录("主体描述"), 预设_主体描述), (_预设子目录("系统指令"), 预设_系统指令)):
+            if 文件名 and 文件名 != "无":
+                try:
+                    stat = os.stat(os.path.join(目录, 文件名))
+                    parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
+                except OSError:
+                    parts.append("missing")
+        return "|".join(parts)

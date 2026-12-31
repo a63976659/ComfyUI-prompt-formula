@@ -7,18 +7,7 @@ import logging
 sys.path.insert(0, os.path.dirname(__file__))
 
 # 导入工具函数
-from 工具函数 import (
-    clean_text, apply_weight, load_presets, save_preset, 
-    delete_preset,
-    register_preset_folder, initialize_files
-)
-
-# 确保初始化
-try:
-    register_preset_folder()
-    initialize_files()
-except Exception as e:
-    logging.warning(f"初始化失败: {str(e)}")
+from 工具函数 import clean_text
 
 # 导入通用提示词公式节点
 try:
@@ -36,7 +25,7 @@ except Exception as e:
             return {"required": {}}
         RETURN_TYPES = ("STRING",)
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式"
+        CATEGORY = "📕提示词公式/通用"
         def placeholder(self, **kwargs):
             return ("节点加载失败",)
     
@@ -111,7 +100,7 @@ except Exception as e:
             return {"required": {}}
         RETURN_TYPES = ("STRING",)
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式"
+        CATEGORY = "📕提示词公式/预设"
         def placeholder(self, **kwargs):
             return ("提示词预设节点加载失败",)
     
@@ -140,7 +129,8 @@ try:
         合并多组提示词,
         提取视频帧, # 修改: 提取视频结束帧 -> 提取视频帧
         判断并输出加载的图像,
-        批量输出同名图像 # 修改: 批量判断并输出同名图像 -> 批量输出同名图像
+        批量输出同名图像, # 修改: 批量判断并输出同名图像 -> 批量输出同名图像
+        多行文本逐行输出
     )
 except Exception as e:
     logging.error(f"导入工具节点失败: {str(e)}")
@@ -154,7 +144,13 @@ except Exception as e:
         def placeholder(self, **kwargs):
             return ("工具节点加载失败",)
     
-    字符串输入反转 = 图像输入反转 = 合并多组提示词 = 提取视频帧 = 判断并输出加载的图像 = 批量输出同名图像 = 工具节点占位符
+    字符串输入反转 = 图像输入反转 = 合并多组提示词 = 提取视频帧 = 判断并输出加载的图像 = 批量输出同名图像 = 多行文本逐行输出 = 工具节点占位符
+
+from 节点文件.图层图像保存 import PromptFormulaLayerSave, add_routes
+from server import PromptServer
+
+if getattr(PromptServer, "instance", None) is not None:
+    add_routes(PromptServer.instance.routes)
 
 # 导入 图像遮罩预览节点 (New!)
 try:
@@ -168,7 +164,7 @@ except Exception as e:
         RETURN_TYPES = ()
         OUTPUT_NODE = True
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式/工具节点"
+        CATEGORY = "📕提示词公式/图像处理"
         def placeholder(self, **kwargs):
             return {"ui": {"images": []}}
     
@@ -213,7 +209,7 @@ except Exception as e:
         RETURN_TYPES = ("STRING", "STRING")
         RETURN_NAMES = ("主体描述", "系统指令")
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式"
+        CATEGORY = "📕提示词公式/预设"
         def placeholder(self, **kwargs):
             return ("智能体对话预设节点加载失败", "")
     
@@ -310,7 +306,7 @@ except Exception as e:
         RETURN_TYPES = ("IMAGE",)
         RETURN_NAMES = ("图像",)
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式/工具节点"
+        CATEGORY = "📕提示词公式/图像处理"
         def placeholder(self, **kwargs):
             return (None,)
     
@@ -327,7 +323,7 @@ except Exception as e:
             return {"required": {}}
         RETURN_TYPES = ("IMAGE", "MASK")
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式/工具节点"
+        CATEGORY = "📕提示词公式/图像处理"
         def placeholder(self, **kwargs):
             return (None, None)
     
@@ -345,7 +341,7 @@ except Exception as e:
         RETURN_TYPES = ()
         OUTPUT_NODE = True
         FUNCTION = "placeholder"
-        CATEGORY = "📕提示词公式/工具节点"
+        CATEGORY = "📕提示词公式/图像处理"
         def placeholder(self, **kwargs):
             return {"ui": {"images": []}}
     
@@ -415,10 +411,12 @@ NODE_CLASS_MAPPINGS = {
     "提取视频帧": 提取视频帧, # 已更新
     "判断并输出加载的图像": 判断并输出加载的图像,
     "批量输出同名图像": 批量输出同名图像, # 已更新
+    "多行文本逐行输出": 多行文本逐行输出,
     "图像裁剪节点": 图像裁剪节点,
     "智能缩放图像及遮罩": 智能缩放图像及遮罩,
     "智能预览图像及遮罩": 智能预览图像及遮罩,
     "图像遮罩预览节点": 图像遮罩预览节点,
+    "PromptFormulaLayerSave": PromptFormulaLayerSave,
     # 千问编辑
     "千问单图编辑-改变视角": 千问单图编辑_改变视角,
     "千问单图编辑-改变镜头": 千问单图编辑_改变镜头,
@@ -472,10 +470,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "提取视频帧": "提取视频帧", # 已更新
     "判断并输出加载的图像": "判断并输出加载的图像",
     "批量输出同名图像": "批量输出同名图像", # 已更新
+    "多行文本逐行输出": "📝 多行文本逐行输出",
     "图像裁剪节点": "图像裁剪节点",
     "智能缩放图像及遮罩": "智能缩放图像及遮罩",
     "智能预览图像及遮罩": "智能预览图像及遮罩",
     "图像遮罩预览节点": "🖼️ 图像与遮罩预览",
+    "PromptFormulaLayerSave": "图像保存（图层合成）",
     # 千问编辑
     "千问单图编辑-改变视角": "千问单图编辑-改变视角",
     "千问单图编辑-改变镜头": "千问单图编辑-改变镜头",

@@ -1,8 +1,21 @@
 # 提示词预设节点.py
 import os
-import glob
 from server import PromptServer
 from aiohttp import web
+
+
+def _预设目录():
+    # 插件根目录（节点文件夹的父目录）下的"提示词预设"文件夹
+    return os.path.join(os.path.dirname(os.path.dirname(__file__)), "提示词预设")
+
+
+def _预设路径(预设文件):
+    预设目录 = _预设目录()
+    if '/' in 预设文件:
+        文件夹路径, 文件名 = 预设文件.rsplit('/', 1)
+        return os.path.join(预设目录, 文件夹路径, f"{文件名}.txt")
+    return os.path.join(预设目录, f"{预设文件}.txt")
+
 
 class 提示词预设:
     """提示词预设 - 从预设文件夹读取txt文件"""
@@ -10,13 +23,7 @@ class 提示词预设:
     @classmethod
     def INPUT_TYPES(cls):
         # 递归获取预设文件列表
-        # 修改路径：使用插件根目录下的"提示词预设"文件夹
-        # 获取当前文件所在目录（节点文件夹）
-        current_dir = os.path.dirname(__file__)
-        # 获取插件根目录（节点文件夹的父目录）
-        plugin_root = os.path.dirname(current_dir)
-        # 构建预设目录路径（插件根目录下的"提示词预设"文件夹）
-        预设目录 = os.path.join(plugin_root, "提示词预设")
+        预设目录 = _预设目录()
         
         预设选项 = ["无"]  # 将"无"放在第一个
         
@@ -55,28 +62,14 @@ class 提示词预设:
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("提示词",)
     FUNCTION = "读取预设"
-    CATEGORY = "📕提示词公式"
+    CATEGORY = "📕提示词公式/预设"
 
     def 读取预设(self, 预设文件):
         if 预设文件 == "无":
             return ("",)
         
-        # 构建文件路径 - 使用插件根目录下的"提示词预设"文件夹
-        # 获取当前文件所在目录（节点文件夹）
-        current_dir = os.path.dirname(__file__)
-        # 获取插件根目录（节点文件夹的父目录）
-        plugin_root = os.path.dirname(current_dir)
-        # 构建预设目录路径（插件根目录下的"提示词预设"文件夹）
-        预设目录 = os.path.join(plugin_root, "提示词预设")
-        
-        if '/' in 预设文件:
-            文件夹路径, 文件名 = 预设文件.rsplit('/', 1)
-            文件路径 = os.path.join(预设目录, 文件夹路径, f"{文件名}.txt")
-        else:
-            文件路径 = os.path.join(预设目录, f"{预设文件}.txt")
-        
         try:
-            with open(文件路径, 'r', encoding='utf-8') as 文件:
+            with open(_预设路径(预设文件), 'r', encoding='utf-8') as 文件:
                 预设内容 = 文件.read().strip()
         except Exception as e:
             print(f"读取预设文件失败: {e}")
@@ -84,16 +77,21 @@ class 提示词预设:
         
         return (预设内容,)
 
+    @classmethod
+    def IS_CHANGED(cls, 预设文件):
+        if 预设文件 == "无":
+            return ""
+        try:
+            stat = os.stat(_预设路径(预设文件))
+        except OSError:
+            return float("NaN")
+        return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+
 @PromptServer.instance.routes.get("/preset_preview/list")
 async def 获取预设列表(请求):
     """获取所有预设文件及其内容"""
-    # 修改路径：使用插件根目录下的"提示词预设"文件夹
-    # 获取当前文件所在目录（节点文件夹）
-    current_dir = os.path.dirname(__file__)
-    # 获取插件根目录（节点文件夹的父目录）
-    plugin_root = os.path.dirname(current_dir)
-    # 构建预设目录路径（插件根目录下的"提示词预设"文件夹）
-    预设目录 = os.path.join(plugin_root, "提示词预设")
+    预设目录 = _预设目录()
     
     预设数据 = {}
     

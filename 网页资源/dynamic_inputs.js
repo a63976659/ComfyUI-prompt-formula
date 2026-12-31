@@ -7,15 +7,20 @@ app.registerExtension({
         if (nodeData.name === "合并多组提示词") {
             
             // --- 核心逻辑函数 ---
+            // 只统计/操作真正的提示词输入端口，新版前端的 node.inputs 里还包含组件（分隔符）的输入槽
+            const 获取提示词输入 = (node) => (node.inputs || []).filter(
+                (input) => input && !input.widget && String(input.name).startsWith("提示词")
+            );
             const updateNodeInputs = function(node) {
-                // 获取当前最后一个有连线的输入索引 (0-based)
+                // 获取当前最后一个有连线的提示词输入索引 (0-based)
                 let lastLinkIndex = -1;
                 
                 // node.inputs 可能在初始化瞬间为空，做个保护
                 if (!node.inputs) return;
 
-                for (let i = 0; i < node.inputs.length; i++) {
-                    if (node.inputs[i].link !== null) {
+                const 提示词输入 = 获取提示词输入(node);
+                for (let i = 0; i < 提示词输入.length; i++) {
+                    if (提示词输入[i].link !== null && 提示词输入[i].link !== undefined) {
                         lastLinkIndex = i;
                     }
                 }
@@ -27,7 +32,7 @@ app.registerExtension({
                 if (targetCount < 2) targetCount = 2;
                 if (targetCount > 50) targetCount = 50;
 
-                const currentCount = node.inputs.length;
+                const currentCount = 提示词输入.length;
 
                 let hasChanged = false;
 
@@ -44,9 +49,12 @@ app.registerExtension({
                 
                 // 情况B: 需要移除多余的空闲输入槽
                 else if (currentCount > targetCount) {
-                    // 从末尾开始删除
+                    // 从末尾开始按名称定位删除（兼容新版前端：inputs 中混有组件输入槽）
                     for (let i = currentCount; i > targetCount; i--) {
-                        node.removeInput(i - 1);
+                        const index = node.inputs.findIndex(
+                            (input) => input && !input.widget && input.name === `提示词${i}`
+                        );
+                        if (index !== -1) node.removeInput(index);
                     }
                     hasChanged = true;
                 }

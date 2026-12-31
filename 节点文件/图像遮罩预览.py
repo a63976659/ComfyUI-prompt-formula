@@ -33,7 +33,7 @@ class 图像遮罩预览节点:
     RETURN_NAMES = ("图像", "遮罩", "图像合并遮罩")
     OUTPUT_NODE = True 
     FUNCTION = "execute"
-    CATEGORY = "📕提示词公式/工具节点"
+    CATEGORY = "📕提示词公式/图像处理"
 
     DESCRIPTION = """🖼️ 图像遮罩预览与编辑节点
 
@@ -66,16 +66,16 @@ class 图像遮罩预览节点:
                         image_path = os.path.join(folder_paths.get_input_directory(), "clipspace", image)
                         
                 if os.path.exists(image_path):
-                    i = Image.open(image_path)
-                    i = ImageOps.exif_transpose(i)
-                    if 'A' in i.getbands():
-                        mask_np = np.array(i.getchannel('A')).astype(np.float32) / 255.0
-                        edited_mask = 1.0 - torch.from_numpy(mask_np) 
-                    else:
-                        # 🌟 核心修复：没有Alpha通道，说明你在编辑器里点了Clear！
-                        # 此时强制生成一个全为0（空白）的遮罩，告知后端“用户要求清空”
-                        W, H = i.size
-                        edited_mask = torch.zeros((1, H, W), dtype=torch.float32)
+                    with Image.open(image_path) as i:
+                        i = ImageOps.exif_transpose(i)
+                        if 'A' in i.getbands():
+                            mask_np = np.asarray(i.getchannel('A'), dtype=np.float32) / 255.0
+                            edited_mask = 1.0 - torch.from_numpy(mask_np)
+                        else:
+                            # 🌟 核心修复：没有Alpha通道，说明你在编辑器里点了Clear！
+                            # 此时强制生成一个全为0（空白）的遮罩，告知后端“用户要求清空”
+                            W, H = i.size
+                            edited_mask = torch.zeros((1, H, W), dtype=torch.float32)
             except Exception as e:
                 print(f"读取手绘遮罩失败: {e}")
 
@@ -88,8 +88,8 @@ class 图像遮罩预览节点:
         # === 3. 外部遮罩接收与智能缓存 ===
         ext_mask = None
         if 遮罩 is not None and isinstance(遮罩, torch.Tensor) and 遮罩.numel() > 0:
-            torch.save(遮罩.clone().cpu(), mask_cache_path)
-            ext_mask = 遮罩.clone()
+            torch.save(遮罩.cpu(), mask_cache_path)
+            ext_mask = 遮罩
         elif edited_mask is None: # 只有没手绘干扰时，才去读断线缓存
             if os.path.exists(mask_cache_path):
                 try: ext_mask = torch.load(mask_cache_path)
@@ -97,7 +97,7 @@ class 图像遮罩预览节点:
 
         # === 4. 图像兜底生成机制 (终极防爆) ===
         if 图像 is not None:
-            torch.save(图像.clone().cpu(), img_cache_path)
+            torch.save(图像.cpu(), img_cache_path)
         else:
             if os.path.exists(img_cache_path):
                 try: 图像 = torch.load(img_cache_path)
@@ -115,7 +115,7 @@ class 图像遮罩预览节点:
                     B, m_H, m_W = 1, 512, 512 # 最恶劣情况下，强行生成 512x512 画布
                 
                 图像 = torch.zeros((B, m_H, m_W, 3), dtype=torch.float32)
-                torch.save(图像.clone().cpu(), img_cache_path)
+                torch.save(图像.cpu(), img_cache_path)
                 
         # 确保全部张量在同一个设备计算
         calc_device = 图像.device
@@ -125,7 +125,7 @@ class 图像遮罩预览节点:
         
         hand_mask = None
         if edited_mask is not None:
-            hand_mask = edited_mask.clone().to(calc_device)
+            hand_mask = edited_mask.to(calc_device)
             if len(hand_mask.shape) == 2:
                 hand_mask = hand_mask.unsqueeze(0)
             _, h_H, h_W = hand_mask.shape
@@ -138,7 +138,7 @@ class 图像遮罩预览节点:
 
         e_mask = None
         if ext_mask is not None:
-            e_mask = ext_mask.clone().to(calc_device)
+            e_mask = ext_mask.to(calc_device)
             if len(e_mask.shape) == 2:
                 e_mask = e_mask.unsqueeze(0)
             _, m_H, m_W = e_mask.shape
@@ -151,16 +151,12 @@ class 图像遮罩预览节点:
 
         if hand_mask is not None and e_mask is not None:
             out_mask = torch.maximum(hand_mask, e_mask)
-            has_valid_mask = True
         elif hand_mask is not None:
             out_mask = hand_mask
-            has_valid_mask = True
         elif e_mask is not None:
             out_mask = e_mask
-            has_valid_mask = True
         else:
             out_mask = torch.zeros((B, img_H, img_W), dtype=torch.float32, device=calc_device)
-            has_valid_mask = False
 
         # === 6. 计算“图像合并遮罩” (Alpha Blending) ===
         color_map = {
@@ -186,26 +182,25 @@ class 图像遮罩预览节点:
             masked_image_tensor = 图像 * (1 - blend_factor) + fill_color * blend_factor
 
         # === 7. 生成 UI 预览图 ===
-        if 图像 is not None:
-            images_np = (图像.cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
-            
-            mask_np_for_ui = out_mask.cpu().numpy()
-            if len(mask_np_for_ui.shape) == 4:
-                mask_np_for_ui = mask_np_for_ui[:, :, :, 0]
-            alpha_np = ((1.0 - mask_np_for_ui) * 255.0).clip(0, 255).astype(np.uint8)
+        images_np = (图像.cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
 
-            run_prefix = f"_temp_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
+        mask_np_for_ui = out_mask.cpu().numpy()
+        if len(mask_np_for_ui.shape) == 4:
+            mask_np_for_ui = mask_np_for_ui[:, :, :, 0]
+        alpha_np = ((1.0 - mask_np_for_ui) * 255.0).clip(0, 255).astype(np.uint8)
 
-            for i in range(images_np.shape[0]):
-                rgb_arr = images_np[i][..., :3] 
-                alpha_arr = alpha_np[i]
-                
-                rgba = np.concatenate([rgb_arr, alpha_arr[..., np.newaxis]], axis=-1)
-                img_obj = Image.fromarray(rgba, mode='RGBA')
-                
-                filename = f"preview_img_{run_prefix}_{i:05}.png"
-                img_obj.save(os.path.join(self.output_dir, filename))
-                
-                results.append({"filename": filename, "subfolder": "", "type": self.type})
+        run_prefix = f"_temp_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
+
+        for i in range(images_np.shape[0]):
+            rgb_arr = images_np[i][..., :3]
+            alpha_arr = alpha_np[i]
+
+            rgba = np.concatenate([rgb_arr, alpha_arr[..., np.newaxis]], axis=-1)
+            img_obj = Image.fromarray(rgba, mode='RGBA')
+
+            filename = f"preview_img_{run_prefix}_{i:05}.png"
+            img_obj.save(os.path.join(self.output_dir, filename), compress_level=1)
+
+            results.append({"filename": filename, "subfolder": "", "type": self.type})
 
         return { "ui": { "images": results }, "result": (图像, out_mask, masked_image_tensor) }

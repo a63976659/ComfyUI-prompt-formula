@@ -79,18 +79,19 @@ app.registerExtension({
                 this.widgets = newWidgetsList;
 
                 // --- 端口处理 ---
+                // 新版前端的 inputs 里同时包含组件输入槽，不能按索引增删，必须按名称定位纯输入端口
                 const isMatchMode = mode === "匹配图像 (Match Size)";
-                const requiredInputs = isMatchMode ? 2 : 1;
-                const currentInputs = this.inputs ? this.inputs.length : 0;
-                
-                if (currentInputs !== requiredInputs) {
-                    if (isMatchMode && currentInputs < 2) {
-                        this.addInput("参考图像", "*");
-                    } else if (!isMatchMode && currentInputs > 1) {
-                        this.removeInput(1);
+                const findSocketIndex = (name) => (this.inputs || []).findIndex((input) => input && input.name === name && !input.widget);
+                const setSocket = (name, visible) => {
+                    const index = findSocketIndex(name);
+                    if (visible && index === -1) {
+                        this.addInput(name, "*");
+                    } else if (!visible && index !== -1) {
+                        this.removeInput(index);
                     }
-                }
-                if (this.inputs && this.inputs[0]) this.inputs[0].name = "图像或遮罩";
+                };
+                setSocket("图像或遮罩", true);
+                setSocket("参考图像", isMatchMode);
 
                 // --- 强制应用尺寸 ---
                 const fixedHeight = HEIGHT_MAP[mode] || 200;

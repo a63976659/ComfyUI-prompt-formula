@@ -16,6 +16,56 @@ async function getPresetData() {
     }
 }
 
+// 新版前端（Vue 节点）通过 computeLayoutSize 分配 DOM 组件高度，
+// 一旦自定义 computeSize 就会把组件高度固定住，无法随节点缩放。
+const usesLayoutSize = (widget) => typeof widget?.computeLayoutSize === "function";
+
+function setFlexibleWidgetHeight(widget, minHeight) {
+    if (!widget) return;
+    if (usesLayoutSize(widget)) {
+        delete widget.computeSize;
+        widget.options ??= {};
+        widget.options.getMinHeight = () => minHeight;
+        widget.options.getMaxHeight = () => undefined;
+    } else {
+        widget.computeSize = () => [0, minHeight];
+    }
+}
+
+function setFixedWidgetHeight(widget, height) {
+    if (!widget) return;
+    if (usesLayoutSize(widget)) {
+        delete widget.computeSize;
+        widget.options ??= {};
+        widget.options.getMinHeight = () => height;
+        widget.options.getMaxHeight = () => height;
+    } else {
+        widget.computeSize = () => [0, height];
+    }
+}
+
+function setPreviewWidgetHeight(widget, element) {
+    if (!widget) return;
+    if (usesLayoutSize(widget)) {
+        delete widget.computeSize;
+        widget.options ??= {};
+        widget.options.getMinHeight = () => 48;
+        widget.options.getMaxHeight = () => undefined;
+    } else {
+        widget.computeSize = () => [0, element.offsetHeight + 16];
+    }
+}
+
+function collapseWidgetHeight(widget) {
+    if (!widget) return;
+    widget.computeSize = () => [0, -4];
+    if (usesLayoutSize(widget)) {
+        widget.options ??= {};
+        widget.options.getMinHeight = () => 0;
+        widget.options.getMaxHeight = () => 0;
+    }
+}
+
 app.registerExtension({
     name: "ComfyUI-prompt-formula.AgentDialogPreset",
     
@@ -27,7 +77,7 @@ app.registerExtension({
                     border: 1px solid var(--border-color);
                     border-radius: 4px;
                     padding: 8px;
-                    margin: 8px auto;
+                    margin: 0;
                     font-size: 11px;
                     line-height: 1.3;
                     color: var(--input-text);
@@ -39,7 +89,8 @@ app.registerExtension({
                     display: flex;
                     align-items: flex-start;
                     box-sizing: border-box;
-                    width: calc(100% - 16px);
+                    width: 100%;
+                    height: 100%;
                 }
                 .preset-content-empty { color: var(--descrip-text); font-style: italic; opacity: 0.7; justify-content: center; align-items: center; }
                 .preset-content-loaded { justify-content: flex-start; align-items: flex-start; }
@@ -55,8 +106,9 @@ app.registerExtension({
                     border: 1px solid var(--border-color);
                     border-radius: 4px;
                     padding: 6px 12px;
-                    margin: 8px auto;
-                    width: calc(100% - 16px);
+                    margin: 0;
+                    width: 100%;
+                    height: 100%;
                     box-sizing: border-box;
                     color: var(--input-text);
                     font-family: sans-serif;
@@ -73,8 +125,9 @@ app.registerExtension({
                 .agent-manual-input-container {
                     display: flex;
                     flex-direction: column;
-                    width: calc(100% - 16px);
-                    margin: 4px auto;
+                    width: 100%;
+                    height: 100%;
+                    margin: 0;
                 }
                 .agent-manual-label {
                     font-size: 11px;
@@ -82,6 +135,7 @@ app.registerExtension({
                     margin-bottom: 4px;
                     margin-left: 2px;
                     font-weight: 600;
+                    flex: 0 0 auto;
                 }
                 .agent-manual-input {
                     background-color: var(--comfy-input-bg);
@@ -93,7 +147,9 @@ app.registerExtension({
                     outline: none;
                     width: 100%;
                     box-sizing: border-box;
-                    height: 28px;
+                    min-height: 28px;
+                    height: auto;
+                    flex: 1 1 auto;
                     transition: border-color 0.2s;
                 }
                 .agent-manual-input:focus { border-color: #888; }
@@ -124,8 +180,8 @@ app.registerExtension({
                 node.previewSub = $el("div", { className: "preset-content-preview preset-content-empty", textContent: "请选择主体描述预设..." });
                 node.previewSys = $el("div", { className: "preset-content-preview preset-content-empty", textContent: "请选择系统指令预设..." });
                 
-                node.widgetPreviewSub = node.addDOMWidget("custom_dom_prev_sub", "preview", node.previewSub, { getValue: () => "", setValue: () => {} });
-                node.widgetPreviewSys = node.addDOMWidget("custom_dom_prev_sys", "preview", node.previewSys, { getValue: () => "", setValue: () => {} });
+                node.widgetPreviewSub = node.addDOMWidget("custom_dom_prev_sub", "preview", node.previewSub, { getValue: () => "", setValue: () => {}, margin: 4 });
+                node.widgetPreviewSys = node.addDOMWidget("custom_dom_prev_sys", "preview", node.previewSys, { getValue: () => "", setValue: () => {}, margin: 4 });
 
                 // 1.2 手动输入框工厂函数 (纯 CSS 版)
                 const createManualInput = (labelText, nativeName) => {
@@ -149,7 +205,7 @@ app.registerExtension({
                     inp.addEventListener("keydown", e => e.stopPropagation());
                     
                     const widgetName = "custom_dom_man_" + nativeName;
-                    const widget = node.addDOMWidget(widgetName, "preview", wrap, { getValue: () => "", setValue: () => {} });
+                    const widget = node.addDOMWidget(widgetName, "preview", wrap, { getValue: () => "", setValue: () => {}, margin: 4 });
                     return { wrap, inp, widget };
                 };
 
@@ -169,7 +225,7 @@ app.registerExtension({
                     $el("span", { textContent: "💾 开启保存预设" }),
                     $el("label", { className: "agent-switch" }, [node.saveCheckbox, $el("span", { className: "agent-slider" })])
                 ]);
-                node.widgetSave = node.addDOMWidget("custom_dom_save", "preview", node.saveRow, { getValue: () => "", setValue: () => {} });
+                node.widgetSave = node.addDOMWidget("custom_dom_save", "preview", node.saveRow, { getValue: () => "", setValue: () => {}, margin: 4 });
 
                 // ==========================================
                 // 2. 绝对排版机制 (彻底杜绝混乱重叠)
@@ -227,8 +283,8 @@ app.registerExtension({
                     if (getW("预设_系统指令")) setContent(node.previewSys, getW("预设_系统指令").value, "系统指令");
 
                     if (node.previewSub.style.display !== "none") {
-                        node.widgetPreviewSub.computeSize = () => [0, node.previewSub.offsetHeight + 16];
-                        node.widgetPreviewSys.computeSize = () => [0, node.previewSys.offsetHeight + 16];
+                        setPreviewWidgetHeight(node.widgetPreviewSub, node.previewSub);
+                        setPreviewWidgetHeight(node.widgetPreviewSys, node.previewSys);
                     }
                     node.setDirtyCanvas(true, true);
                 };
@@ -300,6 +356,8 @@ app.registerExtension({
                         // 显示预设预览
                         node.previewSub.style.display = "flex";
                         node.previewSys.style.display = "flex";
+                        setPreviewWidgetHeight(node.widgetPreviewSub, node.previewSub);
+                        setPreviewWidgetHeight(node.widgetPreviewSys, node.previewSys);
                         updatePreviews();
                         
                         // 隐藏我们自己写的手动 DOM
@@ -307,32 +365,33 @@ app.registerExtension({
                         node.manSys.wrap.style.display = "none";
                         node.saveRow.style.display = "none";
                         
-                        node.manSub.widget.computeSize = () => [0, -4];
-                        node.manSys.widget.computeSize = () => [0, -4];
-                        node.widgetSave.computeSize = () => [0, -4];
+                        collapseWidgetHeight(node.manSub.widget);
+                        collapseWidgetHeight(node.manSys.widget);
+                        collapseWidgetHeight(node.widgetSave);
                     } else {
                         // 隐藏预设预览
                         node.previewSub.style.display = "none";
                         node.previewSys.style.display = "none";
-                        node.widgetPreviewSub.computeSize = () => [0, -4];
-                        node.widgetPreviewSys.computeSize = () => [0, -4];
+                        collapseWidgetHeight(node.widgetPreviewSub);
+                        collapseWidgetHeight(node.widgetPreviewSys);
                         
                         // 显示手动 DOM 和保存按钮
                         node.manSub.wrap.style.display = "flex";
                         node.manSys.wrap.style.display = "flex";
                         node.saveRow.style.display = "flex";
                         
-                        // CSS 元素占据的高度
-                        node.manSub.widget.computeSize = () => [0, 40]; 
-                        node.manSys.widget.computeSize = () => [0, 40];
-                        node.widgetSave.computeSize = () => [0, 40]; 
+                        // 输入框平分剩余高度并随节点缩放，保存开关保持固定高度
+                        setFlexibleWidgetHeight(node.manSub.widget, 64);
+                        setFlexibleWidgetHeight(node.manSys.widget, 64);
+                        setFixedWidgetHeight(node.widgetSave, 46);
                     }
 
-                    // 刷新自适应尺寸
+                    // 刷新自适应尺寸（只放大不缩小，保留用户拉大后的尺寸）
                     requestAnimationFrame(() => {
                         if (node.computeSize) {
                             const size = node.computeSize();
-                            size[0] = Math.max(340, size[0]);
+                            size[0] = Math.max(340, size[0], node.size?.[0] || 0);
+                            size[1] = Math.max(size[1], node.size?.[1] || 0);
                             node.setSize(size);
                             node.setDirtyCanvas(true, true);
                         }
@@ -360,11 +419,9 @@ app.registerExtension({
             nodeType.prototype.onResize = function(size) {
                 if (onResize) onResize.apply(this, arguments);
                 const node = this;
-                if (node.widgetPreviewSub && node.previewSub && node.previewSub.style.display !== "none") {
-                     node.widgetPreviewSub.computeSize = () => [0, node.previewSub.offsetHeight + 16];
-                }
-                if (node.widgetPreviewSys && node.previewSys && node.previewSys.style.display !== "none") {
-                     node.widgetPreviewSys.computeSize = () => [0, node.previewSys.offsetHeight + 16];
+                if (node.previewSub && node.previewSub.style.display !== "none") {
+                    setPreviewWidgetHeight(node.widgetPreviewSub, node.previewSub);
+                    setPreviewWidgetHeight(node.widgetPreviewSys, node.previewSys);
                 }
             };
             

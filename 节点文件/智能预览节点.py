@@ -31,7 +31,7 @@ class 智能预览图像及遮罩:
     # 定义为 OUTPUT_NODE 让 ComfyUI 知道这是个末端预览节点
     OUTPUT_NODE = True
     FUNCTION = "execute"
-    CATEGORY = "📕提示词公式/工具节点"
+    CATEGORY = "📕提示词公式/图像处理"
     
     DESCRIPTION = """
     智能预览节点：
@@ -68,17 +68,20 @@ class 智能预览图像及遮罩:
             # Case A: 遮罩处理 [B, H, W]
             # 扩展为 [B, H, W, 1]
             images = images.unsqueeze(-1)
-            # 重复3次变成 [B, H, W, 3] (RGB灰度)
-            images = images.repeat(1, 1, 1, 3)
+            # 扩展为 [B, H, W, 3] (RGB灰度)，零拷贝
+            images = images.expand(-1, -1, -1, 3)
         elif len(images.shape) == 2:
             # Case B: 单张无Batch遮罩 [H, W] (极少见但防报错)
-            images = images.unsqueeze(0).unsqueeze(-1).repeat(1, 1, 1, 3)
+            images = images.unsqueeze(0).unsqueeze(-1).expand(1, -1, -1, 3)
+
+        if images.dtype != torch.float32:
+            images = images.float()
 
         # === 3. 数据归一化 ===
         # 确保数据在 0-1 之间
         # 如果最大值 > 1.0 (比如 255)，则除以 255
         if images.max() > 1.0:
-            images = images.float() / 255.0
+            images = images / 255.0
             
         images = torch.clamp(images, 0, 1)
 
@@ -104,7 +107,7 @@ class 智能预览图像及遮罩:
             full_path = os.path.join(self.output_dir, filename)
             
             # 保存图片
-            img.save(full_path)
+            img.save(full_path, compress_level=1)
             
             # 添加到返回列表
             results.append({

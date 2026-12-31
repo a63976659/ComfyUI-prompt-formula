@@ -368,34 +368,46 @@ function videoDynamicWithCameraHandler(node) {
 
 function addWidgetValueListener(node, widget, handler) {
     if (!widget) return;
-    
+    if (widget._pfValueHandler) return;
+    widget._pfValueHandler = true;
+
     let widgetValue = widget.value;
-    
+    const notify = () => handler(node);
+
     // 存储原始描述符
-    let originalDescriptor = Object.getOwnPropertyDescriptor(widget, 'value') || 
+    let originalDescriptor = Object.getOwnPropertyDescriptor(widget, 'value') ||
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(widget), 'value');
     if (!originalDescriptor) {
         originalDescriptor = Object.getOwnPropertyDescriptor(widget.constructor.prototype, 'value');
     }
-    
-    Object.defineProperty(widget, 'value', {
-        get() {
-            let valueToReturn = originalDescriptor && originalDescriptor.get
-                ? originalDescriptor.get.call(widget)
-                : widgetValue;
-            return valueToReturn;
-        },
-        set(newVal) {
-            if (originalDescriptor && originalDescriptor.set) {
-                originalDescriptor.set.call(widget, newVal);
-            } else { 
-                widgetValue = newVal;
+
+    try {
+        Object.defineProperty(widget, 'value', {
+            configurable: true,
+            enumerable: originalDescriptor ? originalDescriptor.enumerable !== false : true,
+            get() {
+                return originalDescriptor && originalDescriptor.get
+                    ? originalDescriptor.get.call(widget)
+                    : widgetValue;
+            },
+            set(newVal) {
+                if (originalDescriptor && originalDescriptor.set) {
+                    originalDescriptor.set.call(widget, newVal);
+                } else {
+                    widgetValue = newVal;
+                }
+                notify();
             }
-            
-            // 值变化时调用处理函数
-            handler(node);
-        }
-    });
+        });
+    } catch (error) {
+        // 新版前端的多行文本等 DOM 组件 value 是不可重定义的访问器，改为串联 callback
+        const originalCallback = widget.callback;
+        widget.callback = function () {
+            const result = originalCallback ? originalCallback.apply(this, arguments) : undefined;
+            notify();
+            return result;
+        };
+    }
 }
 
 // ==================== 主扩展注册 ====================
@@ -440,33 +452,7 @@ app.registerExtension({
             
             // 为所有widget添加值监听
             for (const w of node.widgets || []) {
-                let widgetValue = w.value;
-                
-                // 存储原始描述符
-                let originalDescriptor = Object.getOwnPropertyDescriptor(w, 'value') || 
-                    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(w), 'value');
-                if (!originalDescriptor) {
-                    originalDescriptor = Object.getOwnPropertyDescriptor(w.constructor.prototype, 'value');
-                }
-                
-                Object.defineProperty(w, 'value', {
-                    get() {
-                        let valueToReturn = originalDescriptor && originalDescriptor.get
-                            ? originalDescriptor.get.call(w)
-                            : widgetValue;
-                        return valueToReturn;
-                    },
-                    set(newVal) {
-                        if (originalDescriptor && originalDescriptor.set) {
-                            originalDescriptor.set.call(w, newVal);
-                        } else { 
-                            widgetValue = newVal;
-                        }
-                        
-                        // 值变化时重新处理widget状态
-                        videoTransitionHandler(node);
-                    }
-                });
+                addWidgetValueListener(node, w, videoTransitionHandler);
             }
         }
         else if (node.comfyClass === "视频首尾帧转场-增强版") {
