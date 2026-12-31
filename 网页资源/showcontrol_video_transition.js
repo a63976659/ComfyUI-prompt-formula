@@ -1,6 +1,5 @@
 // 网页资源/showcontrol_video_transition.js
 import { app } from "../../scripts/app.js";
-import { $el } from "../../scripts/ui.js";
 
 // 查找指定名称的widget
 const findWidgetByName = (node, name) => {
