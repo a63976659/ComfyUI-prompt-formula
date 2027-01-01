@@ -93,6 +93,7 @@ function 注入样式() {
         textarea.comfy-multiline-input[placeholder="每行输入一条内容，空行自动忽略"],
         [data-node-type="多行文本逐行输出"] textarea {
             content-visibility: hidden;
+            line-height: 1.5 !important;
         }
         textarea.comfy-multiline-input.pf-line-show-text,
         [data-node-type="多行文本逐行输出"] textarea.pf-line-show-text {
@@ -305,7 +306,6 @@ function 创建行号界面(textarea, 界面状态) {
             预览.style.display = "block";
             更新预览();
             预览.scrollTop = 预览滚动;
-            更新预览();
             更新可见行号(true);
         }
     };
@@ -354,13 +354,24 @@ function 创建行号界面(textarea, 界面状态) {
     };
 
     const 清除输出行 = () => {
+        const 原本有高亮 = 上次输出行号 > 0 || 当前输出行号 > 0;
         上次输出行号 = 0;
         当前输出行号 = 0;
         待定位行 = 0;
         待上次行号 = 0;
-        可见起点 = -1;
-        可见终点 = -1;
-        if (!隐藏行号) 更新可见行号(true);
+        if (原本有高亮) {
+            可见起点 = -1;
+            可见终点 = -1;
+            if (!隐藏行号) 更新可见行号(true);
+        }
+    };
+
+    const 查找行号行 = (行号) => {
+        const 标签 = String(行号);
+        for (let i = 0; i < 当前行号行.length; i++) {
+            if (当前行号行[i] === 标签) return i;
+        }
+        return -1;
     };
 
     const 定位到行 = (当前行号, 上次行号 = 0) => {
@@ -369,23 +380,23 @@ function 创建行号界面(textarea, 界面状态) {
         上次输出行号 = 上次行号 || 0;
         可见起点 = -1;
         可见终点 = -1;
-        if (隐藏行号 || 当前原始行.length < 当前行号) {
+        // 行号按非空行编号，当前行首偏移按原始行（含空行）索引，不能直接用 行号 - 1 取偏移
+        const 偏移 = 隐藏行号 ? -1 : 查找行号行(当前行号);
+        if (偏移 < 0) {
             待定位行 = 当前行号;
             待上次行号 = 上次输出行号;
             if (!隐藏行号) 更新可见行号(true);
             return;
         }
-        const 偏移 = 当前行首偏移[当前行号 - 1];
-        if (偏移 === undefined) {
-            待定位行 = 当前行号;
-            待上次行号 = 上次输出行号;
-            return;
-        }
         待定位行 = 0;
         待上次行号 = 0;
         let 目标;
-        if (上次输出行号 >= 1 && 上次输出行号 === 当前行号 - 1 && 上次输出行号 <= 当前原始行.length) {
-            目标 = 当前行首偏移[上次输出行号 - 1] * 当前行高;
+        const 上行偏移 = 上次输出行号 >= 1 && 上次输出行号 === 当前行号 - 1 ? 查找行号行(上次输出行号) : -1;
+        if (上行偏移 >= 0) {
+            目标 = 上行偏移 * 当前行高;
+            const 可见行数 = Math.max(1, Math.ceil((当前可视高 || textarea.clientHeight) / 当前行高));
+            // 上一行过长时置顶会把当前行挤出可视区，改为让当前行显示在第二行
+            if (偏移 - 上行偏移 >= 可见行数 - 1) 目标 = Math.max(0, 偏移 * 当前行高 - 当前行高);
         } else {
             目标 = Math.max(0, 偏移 * 当前行高 - 当前行高);
         }
@@ -430,16 +441,11 @@ function 创建行号界面(textarea, 界面状态) {
     };
 
     const 取行高 = (样式, 字体标识) => {
-        if (缓存行高 > 0 && 缓存行高字体 === 字体标识) return 缓存行高;
-        同步字体样式(样式);
-        镜像.replaceChildren();
-        const 探针 = document.createElement("div");
-        探针.textContent = "0";
-        镜像.appendChild(探针);
-        const 行高 = 探针.offsetHeight || Math.ceil((parseFloat(样式.fontSize) || 12) * 1.4);
-        镜像.replaceChildren();
+        let 行高 = 缓存行高 > 0 && 缓存行高字体 === 字体标识 ? 缓存行高 : parseFloat(样式.lineHeight);
+        if (!行高 || !Number.isFinite(行高)) 行高 = Math.ceil((parseFloat(样式.fontSize) || 12) * 1.5);
         缓存行高 = 行高;
         缓存行高字体 = 字体标识;
+        镜像.style.lineHeight = 行高 + "px";
         return 行高;
     };
 
@@ -550,7 +556,7 @@ function 创建行号界面(textarea, 界面状态) {
         if (显示进度) 界面状态.更新进度(0.25);
 
         const 样式 = getComputedStyle(textarea);
-        const 字体标识 = `${样式.fontStyle} ${样式.fontWeight} ${样式.fontSize} ${样式.fontFamily} ${样式.letterSpacing}`;
+        const 字体标识 = `${样式.fontStyle} ${样式.fontWeight} ${样式.fontSize} ${样式.fontFamily} ${样式.letterSpacing} ${样式.lineHeight}`;
         const 右内边距 = parseFloat(样式.paddingRight) || 0;
         const 上边距 = parseFloat(样式.paddingTop) || 0;
         当前下边距 = parseFloat(样式.paddingBottom) || 0;
@@ -641,7 +647,7 @@ function 创建行号界面(textarea, 界面状态) {
         }
 
         const 样式 = getComputedStyle(textarea);
-        const 字体标识 = `${样式.fontStyle} ${样式.fontWeight} ${样式.fontSize} ${样式.fontFamily} ${样式.letterSpacing}`;
+        const 字体标识 = `${样式.fontStyle} ${样式.fontWeight} ${样式.fontSize} ${样式.fontFamily} ${样式.letterSpacing} ${样式.lineHeight}`;
         const 右内边距 = parseFloat(样式.paddingRight) || 0;
         const 上边距 = parseFloat(样式.paddingTop) || 0;
         当前下边距 = parseFloat(样式.paddingBottom) || 0;
@@ -953,6 +959,10 @@ function 监听挂载(node, 文本组件, 界面状态) {
         if (node.graph) {
             曾加入 = true;
         } else if (曾加入) {
+            if (node._pf兜底定时器) {
+                clearTimeout(node._pf兜底定时器);
+                node._pf兜底定时器 = null;
+            }
             node._pf当前界面?.清理?.();
             node._pf当前界面 = null;
             停止();
@@ -971,6 +981,10 @@ function 监听挂载(node, 文本组件, 界面状态) {
             } else {
                 node._pf当前界面?.清理?.();
                 node._pf当前界面 = 创建行号界面(文本框, 界面状态);
+                if (node._pf当前界面 && node._pf兜底定时器) {
+                    clearTimeout(node._pf兜底定时器);
+                    node._pf兜底定时器 = null;
+                }
                 if (node._pf当前输出行号 > 0) {
                     node._pf当前界面?.定位到行?.(node._pf当前输出行号, node._pf前一次输出行号 || 0);
                     界面状态.显示当前行?.(node._pf当前输出行号);
@@ -1009,8 +1023,9 @@ app.registerExtension({
         if (!文本组件) return;
 
         // 兜底：若行号界面未能成功挂载，避免文本框一直处于隐藏状态
-        setTimeout(() => {
-            if (node._pf当前界面) return;
+        node._pf兜底定时器 = setTimeout(() => {
+            node._pf兜底定时器 = null;
+            if (node._pf当前界面 || !node.graph) return;
             const 文本框 = 查找文本框(node, 文本组件);
             if (文本框) 文本框.classList.add("pf-line-show-text");
         }, 3000);
