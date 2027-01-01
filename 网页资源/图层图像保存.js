@@ -710,6 +710,11 @@ function createEditor(node) {
         const lock = el("span", "pf-ls-icon-btn", "锁");
         lock.title = "输入图像始终位于最底层";
         baseRow.append(baseThumb, baseInfo, lock);
+        baseRow.addEventListener("click", () => {
+            if (!state.selectedId) return;
+            state.selectedId = null;
+            renderAll();
+        });
 
         for (let index = state.layers.length - 1; index >= 0; index -= 1) {
             const layer = state.layers[index];
@@ -753,6 +758,12 @@ function createEditor(node) {
         // 输入图像始终位于最底层，列表按“顶部图层优先显示”排列，所以放在列表末尾
         state.layerList.appendChild(baseRow);
     }
+
+    state.layerList.addEventListener("click", (event) => {
+        if (event.target !== state.layerList || !state.selectedId) return;
+        state.selectedId = null;
+        renderAll();
+    });
 
     function updateControls() {
         const layer = selectedLayer();
@@ -1194,7 +1205,13 @@ function createEditor(node) {
     canvas.addEventListener("pointerdown", (event) => {
         if (!state.view || event.button !== 0) return;
         const layer = hitLayer(pointerPosition(event));
-        if (!layer) return;
+        if (!layer) {
+            if (state.selectedId) {
+                state.selectedId = null;
+                renderAll();
+            }
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
         state.selectedId = layer.id;
@@ -1238,6 +1255,13 @@ function createEditor(node) {
     canvas.addEventListener("pointerup", finishDrag);
     canvas.addEventListener("pointercancel", finishDrag);
 
+    const handleOutsidePointerDown = (event) => {
+        if (!state.selectedId || root.contains(event.target)) return;
+        state.selectedId = null;
+        renderAll();
+    };
+    document.addEventListener("pointerdown", handleOutsidePointerDown, true);
+
     const originalConfigure = node.onGraphConfigured;
     node.onGraphConfigured = function () {
         const result = originalConfigure?.apply(this, arguments);
@@ -1263,6 +1287,7 @@ function createEditor(node) {
     const originalRemoved = node.onRemoved;
     node.onRemoved = function () {
         const result = originalRemoved?.apply(this, arguments);
+        document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
         state.resizeObserver?.disconnect();
         state.contentResizeObserver?.disconnect();
         state.imageCache.clear();
